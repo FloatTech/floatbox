@@ -8,31 +8,30 @@ import (
 	"io"
 	"net/http"
 
-	"golang.org/x/net/http2"
+	trshttp "github.com/fumiama/terasu/http"
 )
-
-// DefaultClient with http proxy
-var DefaultClient = NewDefaultClient()
 
 // NewDefaultClient ...
 func NewDefaultClient() *http.Client {
-	cp := *http.DefaultClient
-	cp.Transport = &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-	}
+	cp := trshttp.DefaultClient
 	return &cp
+}
+
+// NewTLS12Client ...
+func NewTLS12Client() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DialTLSContext: trshttp.DefaultClient.Transport.(*http.Transport).DialTLSContext,
+			TLSClientConfig: &tls.Config{
+				MaxVersion: tls.VersionTLS12,
+			},
+		},
+	}
 }
 
 // NewPixivClient P站特殊客户端
 func NewPixivClient() *http.Client {
-	return &http.Client{
-		Transport: &http2.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true,
-				ServerName:         "-",
-			},
-		},
-	}
+	return NewTLS12Client()
 }
 
 // RequestDataWith 使用自定义请求头获取数据
@@ -93,41 +92,48 @@ func RequestDataWithHeaders(client *http.Client, url, method string, setheaders 
 // GetData 获取数据
 func GetData(url string) (data []byte, err error) {
 	var response *http.Response
-	response, err = DefaultClient.Get(url)
+	response, err = trshttp.Get(url)
 	if err != nil {
-		return
+		response, err = http.Get(url)
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		s := fmt.Sprintf("status code: %d", response.StatusCode)
-		err = errors.New(s)
-		return
+	if err == nil {
+		if response.StatusCode != http.StatusOK {
+			s := fmt.Sprintf("status code: %d", response.StatusCode)
+			err = errors.New(s)
+			return
+		}
+		data, err = io.ReadAll(response.Body)
+		response.Body.Close()
 	}
-	data, err = io.ReadAll(response.Body)
 	return
 }
 
 // PostData 获取数据
 func PostData(url, contentType string, body io.Reader) (data []byte, err error) {
 	var response *http.Response
-	response, err = DefaultClient.Post(url, contentType, body)
+	response, err = trshttp.Post(url, contentType, body)
 	if err != nil {
-		return
+		response, err = http.Post(url, contentType, body)
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		s := fmt.Sprintf("status code: %d", response.StatusCode)
-		err = errors.New(s)
-		return
+	if err == nil {
+		if response.StatusCode != http.StatusOK {
+			s := fmt.Sprintf("status code: %d", response.StatusCode)
+			err = errors.New(s)
+			return
+		}
+		data, err = io.ReadAll(response.Body)
+		response.Body.Close()
 	}
-	data, err = io.ReadAll(response.Body)
 	return
 }
 
 // HeadRequestURL 获取跳转后的链接
 func HeadRequestURL(u string) (newu string, err error) {
 	var data *http.Response
-	data, err = DefaultClient.Head(u)
+	data, err = trshttp.Head(u)
+	if err != nil {
+		data, err = http.Head(u)
+	}
 	if err != nil {
 		return "", err
 	}
