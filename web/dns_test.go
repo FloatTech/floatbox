@@ -2,13 +2,37 @@ package web
 
 import (
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/fumiama/terasu/http2"
 	"github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
 )
+
+func TestClientGet(t *testing.T) {
+	resp, err := http2.Get("https://huggingface.co/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	t.Log("[T] response code", resp.StatusCode)
+	for k, vs := range resp.Header {
+		for _, v := range vs {
+			t.Log("[T] response header", k+":", v)
+		}
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 {
+		t.Fail()
+	}
+	t.Log(string(data))
+}
 
 func TestPixiv(t *testing.T) {
 	logrus.SetLevel(logrus.DebugLevel)
@@ -35,7 +59,7 @@ type illust struct {
 // get 返回请求数据
 func get(link string) ([]byte, error) {
 	return RequestDataWith(
-		NewPixivClient(), link, "GET",
+		NewDefaultClient(), link, "GET",
 		"https://www.pixiv.net/",
 		"Mozilla/5.0 (Windows NT 6.1; WOW64; rv:6.0) Gecko/20100101 Firefox/6.0",
 		nil,

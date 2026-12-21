@@ -2,36 +2,18 @@
 package web
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
-	trshttp "github.com/fumiama/terasu/http"
+	"github.com/fumiama/terasu/http2"
 )
 
 // NewDefaultClient ...
 func NewDefaultClient() *http.Client {
-	cp := trshttp.DefaultClient
+	cp := http2.DefaultClient
 	return &cp
-}
-
-// NewTLS12Client ...
-func NewTLS12Client() *http.Client {
-	return &http.Client{
-		Transport: &http.Transport{
-			DialTLSContext: trshttp.DefaultClient.Transport.(*http.Transport).DialTLSContext,
-			TLSClientConfig: &tls.Config{
-				MaxVersion: tls.VersionTLS12,
-			},
-		},
-	}
-}
-
-// NewPixivClient P站特殊客户端
-func NewPixivClient() *http.Client {
-	return NewTLS12Client()
 }
 
 // RequestDataWith 使用自定义请求头获取数据
@@ -92,7 +74,7 @@ func RequestDataWithHeaders(client *http.Client, url, method string, setheaders 
 // GetData 获取数据
 func GetData(url string) (data []byte, err error) {
 	var response *http.Response
-	response, err = trshttp.Get(url)
+	response, err = http2.Get(url)
 	if err != nil {
 		response, err = http.Get(url)
 	}
@@ -111,7 +93,7 @@ func GetData(url string) (data []byte, err error) {
 // PostData 获取数据
 func PostData(url, contentType string, body io.Reader) (data []byte, err error) {
 	var response *http.Response
-	response, err = trshttp.Post(url, contentType, body)
+	response, err = http2.Post(url, contentType, body)
 	if err != nil {
 		response, err = http.Post(url, contentType, body)
 	}
@@ -130,7 +112,7 @@ func PostData(url, contentType string, body io.Reader) (data []byte, err error) 
 // HeadRequestURL 获取跳转后的链接
 func HeadRequestURL(u string) (newu string, err error) {
 	var data *http.Response
-	data, err = trshttp.Head(u)
+	data, err = http2.Head(u)
 	if err != nil {
 		data, err = http.Head(u)
 	}
