@@ -1,6 +1,7 @@
 package file
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unsafe"
 
 	reg "github.com/fumiama/go-registry"
 	"github.com/pbnjay/memory"
@@ -22,9 +22,7 @@ import (
 const (
 	originaldataurl = "https://github.com/FloatTech/zbpdata/raw/main/"
 	originalwifeurl = "https://github.com/FloatTech/zbpwife/raw/main/"
-
-	mirrordataurl = "https://gitea.seku.su/fumiama/zbpdata/raw/branch/main/"
-	mirrorwifeurl = "https://gitea.seku.su/fumiama/zbpwife/raw/branch/main/"
+	storpath        = "Control/stor.spb"
 )
 
 var (
@@ -33,17 +31,21 @@ var (
 )
 
 var (
+	// CustomDataURL 自定义 FloatTech/zbpdata 镜像地址
+	CustomDataURL = originaldataurl
+	// CustomWifeURL 自定义 FloatTech/zbpwife 镜像地址
+	CustomWifeURL = originalwifeurl
 	// SkipOriginal 直接从镜像站获取数据
 	SkipOriginal = false
 )
 
 var (
 	o         = process.NewOnce()
-	s         *reg.Storage
+	regstor   reg.Storage
 	lazycache = ttl.NewCache[string, []byte](func() time.Duration {
 		d := time.Duration(memory.TotalMemory()-memory.FreeMemory()) * 60 // 1G: 1073741824 * 60 ns
-		if d <= time.Millisecond {
-			return time.Millisecond // min cache time is 1 ms
+		if d <= time.Second {
+			return time.Second // min cache time is 1 s
 		}
 		return d // 1G is about 1 min
 	}())
@@ -84,13 +86,13 @@ func GetCustomLazyData(dataurl, path string) ([]byte, error) {
 // 传入的 path 的前缀 data/
 // 在验证完 md5 后将被删去
 // 以便进行下载, 但保存时仍位于 data/Abcde/xxx
-func GetLazyData(path, stor string, isDataMustEqual bool) (data []byte, err error) {
+func GetLazyData(path string, isDataMustEqual bool) (data []byte, err error) {
 	if !SkipOriginal {
 		t := time.NewTimer(time.Minute)
 		defer t.Stop()
 		ch := make(chan struct{})
 		go func() {
-			data, err = getLazyData(path, stor, originaldataurl, originalwifeurl, isDataMustEqual)
+			data, err = getLazyData(path, originaldataurl, originalwifeurl, isDataMustEqual)
 			ch <- struct{}{}
 		}()
 		select {
@@ -102,12 +104,12 @@ func GetLazyData(path, stor string, isDataMustEqual bool) (data []byte, err erro
 			}
 		}
 	}
-	return getLazyData(path, stor, mirrordataurl, mirrorwifeurl, isDataMustEqual)
+	return getLazyData(path, CustomDataURL, CustomWifeURL, isDataMustEqual)
 }
 
-func getLazyData(path, stor string, dataurl, wifeurl string, isDataMustEqual bool) ([]byte, error) {
+func getLazyData(path string, dataurl, wifeurl string, isDataMustEqual bool) ([]byte, error) {
 	var data []byte
-	var filemd5 *[16]byte
+	var filemd5 [16]byte
 	var ms string
 	var err error
 
@@ -129,69 +131,61 @@ func getLazyData(path, stor string, dataurl, wifeurl string, isDataMustEqual boo
 	}
 
 	o.Do(func() {
-		r := reg.NewRegReader("reilia.fumiama.top:32664", stor, "fumiama")
-		s, err = r.Load()
+		localstor := "data/" + storpath
+		storu := dataurl + storpath
+		stordat, err := web.GetData(storu)
 		if err != nil {
-			err = r.ConnectIn(time.Second * 4)
+			logrus.Warnln("[file]获取云端md5数据库失败:", err)
+			stordat, err = os.ReadFile(localstor)
 			if err != nil {
-				logrus.Warnln("[file]连接md5验证服务器失败:", err)
+				logrus.Warnln("[file]获取本地md5数据库失败:", err)
 				return
 			}
-			s, err = r.Cat()
-			if err != nil {
-				logrus.Warnln("[file]获取md5数据库失败:", err)
-				return
-			}
-			logrus.Infoln("[file]获取md5数据库")
-		} else {
-			logrus.Infoln("[file]加载md5数据库...")
-			if err = r.ConnectIn(time.Second * 4); err == nil {
-				if ok, _ := r.IsMd5Equal(s.Md5); !ok {
-					logrus.Infoln("[file]md5数据库不是最新, 更新中...")
-					if ns, err := r.Cat(); err == nil {
-						s = ns
-						logrus.Infoln("[file]md5数据库已更新")
-					} else {
-						logrus.Warnln("[file]md5数据库更新失败, 数据库不是最新:", err)
-					}
-				} else {
-					logrus.Infoln("[file]md5数据库已是最新")
-				}
-			} else {
-				logrus.Warnln("[file]连接md5验证服务器失败, 数据库可能不是最新:", err)
-			}
+		}
+		err = os.WriteFile(localstor, stordat, 0644)
+		if err != nil {
+			logrus.Warnln("[file]写入新md5数据库到", localstor, "失败:", err)
+		}
+		logrus.Infoln("[file]加载md5数据库...")
+
+		regstor, err = reg.NewStorage(bytes.NewReader(stordat))
+		if err != nil {
+			logrus.Warnln("[file]解析md5数据库失败:", err)
+			return
 		}
 		go func() {
 			for range time.NewTicker(time.Hour).C {
-				r := reg.NewRegReader("reilia.fumiama.top:32664", stor, "fumiama")
-				err := r.ConnectIn(time.Second * 4)
+				stordat, err := web.GetData(storu)
 				if err != nil {
-					logrus.Warnln("[file]连接md5验证服务器失败:", err)
+					logrus.Warnln("[file]获取云端md5数据库失败:", err)
 					continue
 				}
-				ok, _ := r.IsMd5Equal(s.Md5)
-				if ok {
+				newstor, err := reg.NewStorage(bytes.NewReader(stordat))
+				if err != nil {
+					logrus.Warnln("[file]解析云端md5数据库失败:", err)
+					continue
+				}
+				if newstor.Md5 == regstor.Md5 {
 					logrus.Infoln("[file]md5无变化")
 					continue
 				}
-				ns, err := r.Cat()
+				err = os.WriteFile(localstor, stordat, 0644)
 				if err != nil {
-					logrus.Warnln("[file]获取md5数据库失败:", err)
-					return
+					logrus.Warnln("[file]写入新md5数据库到", localstor, "失败:", err)
 				}
-				s = ns
+				regstor = newstor
 			}
 		}()
 	})
 
-	if s == nil {
+	if regstor.Md5 == [16]byte{} {
 		logrus.Warnln("[file]无法连接到md5验证服务器, 请自行确保下载文件", path, "的正确性")
 	} else {
-		ms, err = s.Get(path)
+		ms, err = regstor.Get(path)
 		if err != nil || len(ms) != 16 {
 			logrus.Warnln("[file]获取md5失败, 请自行确保下载文件", path, "的正确性:", err)
 		} else {
-			filemd5 = (*[16]byte)(*(*unsafe.Pointer)(unsafe.Pointer(&ms)))
+			copy(filemd5[:], ms)
 			logrus.Debugln("[file]从验证服务器获得文件", path, "md5:", hex.EncodeToString(filemd5[:]))
 		}
 	}
@@ -201,8 +195,8 @@ func getLazyData(path, stor string, dataurl, wifeurl string, isDataMustEqual boo
 		if err != nil {
 			return nil, err
 		}
-		if filemd5 != nil {
-			if md5.Sum(data) == *filemd5 {
+		if filemd5 != [16]byte{} {
+			if md5.Sum(data) == filemd5 {
 				logrus.Debugln("[file]文件", path, "md5匹配, 文件已存在且为最新")
 				goto ret
 			} else if !isDataMustEqual {
@@ -225,8 +219,8 @@ func getLazyData(path, stor string, dataurl, wifeurl string, isDataMustEqual boo
 	if len(data) == 0 {
 		return nil, ErrEmptyBody
 	}
-	if filemd5 != nil {
-		if md5.Sum(data) == *filemd5 {
+	if filemd5 != [16]byte{} {
+		if md5.Sum(data) == filemd5 {
 			logrus.Debugln("[file]文件", path, "下载完成, md5匹配, 开始保存")
 		} else {
 			logrus.Errorln("[file]文件", path, "md5不匹配, 下载失败")

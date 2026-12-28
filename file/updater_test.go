@@ -18,7 +18,7 @@ func TestLazy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := GetLazyData("data/Control/kanban.png", "data/control/stor.spb", true)
+	data, err := GetLazyData("data/Control/kanban.png", true)
 	if err != nil {
 		t.Fatal(err)
 	}
