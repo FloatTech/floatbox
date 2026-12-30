@@ -1,7 +1,6 @@
 package file
 
 import (
-	"bytes"
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
@@ -148,7 +147,7 @@ func getLazyData(path string, dataurl, wifeurl string, isDataMustEqual bool) ([]
 		}
 		logrus.Infoln("[file]加载md5数据库...")
 
-		regstor, err = reg.NewStorage(bytes.NewReader(stordat))
+		regstor, err = reg.NewStorage(stordat)
 		if err != nil {
 			logrus.Warnln("[file]解析md5数据库失败:", err)
 			return
@@ -160,7 +159,7 @@ func getLazyData(path string, dataurl, wifeurl string, isDataMustEqual bool) ([]
 					logrus.Warnln("[file]获取云端md5数据库失败:", err)
 					continue
 				}
-				newstor, err := reg.NewStorage(bytes.NewReader(stordat))
+				newstor, err := reg.NewStorage(stordat)
 				if err != nil {
 					logrus.Warnln("[file]解析云端md5数据库失败:", err)
 					continue
