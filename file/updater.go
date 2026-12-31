@@ -51,9 +51,8 @@ var (
 	}())
 )
 
-// GetCustomLazyData 获取自定义懒加载数据, 不进行 md5 验证, 忽略 data/Abcde/ 路径.
-// 传入的 path 的前缀 data/abcde/ 将被删去
-// 以便进行下载, 但保存时仍位于 data/abcde/xxx
+// GetCustomLazyData 获取自定义懒加载数据, 不进行 md5 验证.
+// 保存时文件位于 data/service/datapath, 下载时访问 dataurl+datapath
 func GetCustomLazyData(dataurl, service, datapath string) ([]byte, error) {
 	p := path.Join("data", service, datapath)
 	data := lazycache.Get(p)
