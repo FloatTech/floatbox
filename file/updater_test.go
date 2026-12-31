@@ -31,7 +31,7 @@ func TestCustLazy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := GetCustomLazyData("https://gitcode.net/shudorcl/zbp-tarot/-/raw/master/", "data/Tarot/tarots.json")
+	data, err := GetCustomLazyData("https://gitcode.net/shudorcl/zbp-tarot/-/raw/master/", "Tarot", "/tarots.json")
 	if err != nil {
 		t.Fatal(err)
 	}

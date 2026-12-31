@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path"
 	"strings"
 	"time"
 	"unicode"
@@ -53,21 +54,19 @@ var (
 // GetCustomLazyData 获取自定义懒加载数据, 不进行 md5 验证, 忽略 data/Abcde/ 路径.
 // 传入的 path 的前缀 data/abcde/ 将被删去
 // 以便进行下载, 但保存时仍位于 data/abcde/xxx
-func GetCustomLazyData(dataurl, path string) ([]byte, error) {
-	data := lazycache.Get(path)
+func GetCustomLazyData(dataurl, service, datapath string) ([]byte, error) {
+	p := path.Join("data", service, datapath)
+	data := lazycache.Get(p)
 	if data != nil {
-		logrus.Debugln("[file]获取缓存的文件数据", path)
+		logrus.Debugln("[file]获取插件", service, "缓存的文件数据", p)
 		return data, nil
 	}
-	logrus.Debugln("[file]从自定义镜像下载", path)
-	_, p, found := strings.Cut(path[5:], "/")
-	if !found {
-		return nil, ErrInvalidPath
+	if IsExist(p) {
+		logrus.Debugln("[file]读取插件", service, "自定义缓存数据", datapath)
+		return os.ReadFile(p)
 	}
-	u := dataurl + p + "?inline=true"
-	if IsExist(path) {
-		return os.ReadFile(path)
-	}
+	u := dataurl + datapath + "?inline=true"
+	logrus.Debugln("[file]插件", service, "从自定义镜像", dataurl, "下载", datapath, "链接", u)
 	// 下载
 	data, err := web.GetData(u)
 	if err != nil {
@@ -76,9 +75,9 @@ func GetCustomLazyData(dataurl, path string) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, ErrEmptyBody
 	}
-	lazycache.Set(path, data)
+	lazycache.Set(p, data)
 	// 写入数据
-	return data, os.WriteFile(path, data, 0644)
+	return data, os.WriteFile(p, data, 0644)
 }
 
 // GetLazyData 获取公用懒加载数据
